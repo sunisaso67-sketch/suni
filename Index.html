@@ -1,0 +1,1202 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Thai PromptPay QR Generator & POS Simulator</title>
+  <!-- โหลดฟอนต์ภาษาไทย Prompt และ Inter เพื่อความสวยงามและทันสมัย -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Prompt:wght@300;400;500;600;700&display=swap" rel="stylesheet" />
+  <!-- โหลด Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- โหลด QRCode.js สำหรับสร้าง QR Code -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+  <!-- โหลด html2canvas สำหรับส่งออกป้าย QR เป็นรูปภาพ PNG -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
+  <!-- โหลด Lucide Icons -->
+  <script src="https://unpkg.com/lucide@latest"></script>
+
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Prompt', 'Inter', 'sans-serif'],
+            mono: ['Inter', 'monospace'],
+          },
+          colors: {
+            thaiqr: {
+              navy: '#113566',
+              blue: '#1a4f8b',
+              cyan: '#00a8e8',
+              light: '#f0f6fc',
+            },
+          },
+        },
+      },
+    };
+  </script>
+
+  <style>
+    /* สไตล์เฉพาะสำหรับป้าย QR Code และแอนิเมชัน */
+    body {
+      font-family: 'Prompt', 'Inter', sans-serif;
+      background-color: #f1f5f9;
+    }
+
+    /* ปรับแต่งกรอบ QR ให้คมชัดและจัดกึ่งกลาง */
+    #qrcode-container img,
+    #qrcode-container canvas {
+      margin: 0 auto;
+      display: block;
+      border-radius: 0.375rem;
+    }
+
+    /* แอนิเมชันแจ้งเตือน Toast */
+    @keyframes slideUp {
+      from {
+        transform: translateY(100%);
+        opacity: 0;
+      }
+      to {
+        transform: translateY(0);
+        opacity: 1;
+      }
+    }
+    .toast-enter {
+      animation: slideUp 0.25s ease-out forwards;
+    }
+
+    /* ซ่อนลูกศรขึ้นลงใน input number */
+    input[type='number']::-webkit-inner-spin-button,
+    input[type='number']::-webkit-outer-spin-button {
+      -webkit-appearance: none;
+      margin: 0;
+    }
+    input[type='number'] {
+      -moz-appearance: textfield;
+    }
+  </style>
+</head>
+<body class="text-slate-800 antialiased min-h-screen flex flex-col">
+
+  <!-- แถบนำทางด้านบน (Header) -->
+  <header class="bg-thaiqr-navy text-white shadow-md sticky top-0 z-30">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between">
+      <div class="flex items-center space-x-3">
+        <div class="bg-white/10 p-2 rounded-xl border border-white/20">
+          <i data-lucide="qr-code" class="w-6 h-6 text-sky-300"></i>
+        </div>
+        <div>
+          <h1 class="text-lg sm:text-xl font-bold tracking-tight leading-tight">Thai QR Payment & POS</h1>
+          <p class="text-xs text-sky-200 hidden sm:block">ระบบสร้างป้ายรับชำระเงินพร้อมเพย์มาตรฐาน EMVCo & จำลองจุดขาย</p>
+        </div>
+      </div>
+
+      <div class="flex items-center space-x-2 sm:space-x-3">
+        <span class="hidden md:inline-flex items-center px-3 py-1 rounded-full text-xs font-medium bg-emerald-500/20 text-emerald-200 border border-emerald-400/30">
+          <span class="w-2 h-2 rounded-full bg-emerald-400 mr-2 animate-pulse"></span>
+          มาตรฐาน EMVCo พร้อมใช้งานจริง
+        </span>
+        <button onclick="openCalculatorModal()" class="flex items-center space-x-1.5 bg-white/10 hover:bg-white/20 active:bg-white/30 text-white px-3 py-2 rounded-xl text-sm font-medium transition">
+          <i data-lucide="calculator" class="w-4 h-4"></i>
+          <span>เครื่องคิดเลข</span>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- พื้นที่เนื้อหาหลัก -->
+  <main class="flex-grow max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6 sm:py-8">
+    <div class="grid grid-cols-1 lg:grid-cols-12 gap-6 lg:gap-8 items-start">
+
+      <!-- คอลัมน์ซ้าย: ฟอร์มกรอกข้อมูลร้านค้าและยอดเงิน (5 ส่วน) -->
+      <div class="lg:col-span-5 space-y-6">
+        <div class="bg-white rounded-2xl shadow-sm border border-slate-200/80 p-5 sm:p-6">
+          <div class="flex items-center justify-between mb-5">
+            <h2 class="text-lg font-semibold text-slate-800 flex items-center gap-2">
+              <i data-lucide="store" class="w-5 h-5 text-thaiqr-navy"></i>
+              ข้อมูลบัญชีผู้รับเงิน
+            </h2>
+            <button onclick="saveMerchantProfile()" class="text-xs font-medium text-thaiqr-blue hover:text-thaiqr-navy bg-sky-50 hover:bg-sky-100 px-3 py-1.5 rounded-lg transition flex items-center gap-1">
+              <i data-lucide="save" class="w-3.5 h-3.5"></i>
+              บันทึกค่าเริ่มต้น
+            </button>
+          </div>
+
+          <form id="qr-form" class="space-y-4" onsubmit="event.preventDefault();">
+            <!-- เลือกประเภทบัญชีพร้อมเพย์ -->
+            <div>
+              <label class="block text-sm font-medium text-slate-700 mb-1.5">ประเภทบัญชีพร้อมเพย์ (PromptPay ID)</label>
+              <div class="grid grid-cols-3 gap-2">
+                <button type="button" data-type="mobile" onclick="setAccountType('mobile')" class="type-btn active flex flex-col items-center justify-center p-2.5 rounded-xl border-2 border-thaiqr-navy bg-thaiqr-light text-thaiqr-navy font-medium text-xs sm:text-sm transition">
+                  <i data-lucide="smartphone" class="w-4 h-4 mb-1"></i>
+                  <span>เบอร์มือถือ</span>
+                  <span class="text-[10px] opacity-75">(10 หลัก)</span>
+                </button>
+                <button type="button" data-type="natid" onclick="setAccountType('natid')" class="type-btn flex flex-col items-center justify-center p-2.5 rounded-xl border border-slate-200 hover:border-slate-300 text-slate-600 font-medium text-xs sm:text-sm transition">
+                  <i data-lucide="credit-card" class="w-4 h-4 mb-1"></i>
+                  <span>บัตร ปชช./ภาษี</span>
+                  <span class="text-[10px] opacity-75">(13 หลัก)</span>
+                </button>
+                <button type="button" data-type="ewallet" onclick="setAccountType('ewallet')" class="type-btn flex flex-col items-center justify-center p-2.5 rounded-xl border border-slate-200 hover:border-slate-300 text-slate-600 font-medium text-xs sm:text-sm transition">
+                  <i data-lucide="wallet" class="w-4 h-4 mb-1"></i>
+                  <span>e-Wallet ID</span>
+                  <span class="text-[10px] opacity-75">(15 หลัก)</span>
+                </button>
+              </div>
+            </div>
+
+            <!-- กรอกหมายเลขพร้อมเพย์ -->
+            <div>
+              <div class="flex justify-between items-center mb-1">
+                <label for="promptpay-id" class="block text-sm font-medium text-slate-700">หมายเลขพร้อมเพย์ <span class="text-rose-500">*</span></label>
+                <span id="id-length-badge" class="text-xs font-mono text-slate-500 bg-slate-100 px-2 py-0.5 rounded">0 / 10 หลัก</span>
+              </div>
+              <div class="relative">
+                <input
+                  type="text"
+                  id="promptpay-id"
+                  inputmode="numeric"
+                  placeholder="เช่น 081-234-5678"
+                  class="w-full px-4 py-3 rounded-xl border border-slate-300 focus:border-thaiqr-navy focus:ring-2 focus:ring-thaiqr-navy/20 outline-none text-base font-mono tracking-wider transition"
+                  oninput="handleIdInput(this)"
+                />
+                <button type="button" onclick="clearIdInput()" title="ล้างข้อมูล" class="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 p-1">
+                  <i data-lucide="x-circle" class="w-4 h-4"></i>
+                </button>
+              </div>
+              <p id="id-validation-msg" class="text-xs mt-1.5 text-slate-500">กรอกเบอร์โทรศัพท์มือถือ 10 หลักที่ผูกกับพร้อมเพย์</p>
+            </div>
+
+            <!-- ชื่อร้านค้า / ชื่อผู้รับเงิน -->
+            <div>
+              <label for="merchant-name" class="block text-sm font-medium text-slate-700 mb-1">ชื่อร้านค้า หรือ ชื่อผู้รับเงิน</label>
+              <input
+                type="text"
+                id="merchant-name"
+                maxlength="40"
+                placeholder="เช่น ร้านกาแฟสุขใจ หรือ นายสมชาย ใจดี"
+                class="w-full px-4 py-2.5 rounded-xl border border-slate-300 focus:border-thaiqr-navy focus:ring-2 focus:ring-thaiqr-navy/20 outline-none text-sm transition"
+                oninput="updateQR()"
+              />
+            </div>
+
+            <!-- ตัวเลือกการแสดงหมายเลขบนป้าย -->
+            <div class="flex items-center justify-between pt-1">
+              <label class="inline-flex items-center cursor-pointer select-none">
+                <input type="checkbox" id="mask-id-toggle" checked onchange="updateQR()" class="sr-only peer" />
+                <div class="relative w-10 h-5 bg-slate-200 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full rtl:peer-checked:after:-translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:start-[2px] after:bg-white after:border-slate-300 after:border after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:bg-thaiqr-navy"></div>
+                <span class="ms-2.5 text-xs sm:text-sm text-slate-600">ซ่อนตัวเลขบางหลักบนป้าย (เพื่อความเป็นส่วนตัว)</span>
+              </label>
+            </div>
+
+            <hr class="border-slate-100 my-4" />
+
+            <!-- ส่วนกรอกจำนวนเงิน -->
+            <div>
+              <div class="flex justify-between items-center mb-1">
+                <label for="amount-input" class="block text-sm font-medium text-slate-700">จำนวนเงิน (บาท)</label>
+                <span class="text-xs text-slate-400">เว้นว่างได้หากให้ลูกค้ากรอกยอดเอง</span>
+              </div>
+              <div class="relative">
+                <span class="absolute left-4 top-1/2 -translate-y-1/2 text-slate-400 font-semibold text-lg">฿</span>
+                <input
+                  type="number"
+                  id="amount-input"
+                  step="0.01"
+                  min="0"
+                  max="9999999.99"
+                  placeholder="0.00 (ไม่ระบุยอดเงิน)"
+                  class="w-full pl-9 pr-16 py-3 rounded-xl border border-slate-300 focus:border-thaiqr-navy focus:ring-2 focus:ring-thaiqr-navy/20 outline-none text-xl font-bold text-thaiqr-navy font-mono transition"
+                  oninput="updateQR()"
+                />
+                <button type="button" onclick="clearAmount()" class="absolute right-3 top-1/2 -translate-y-1/2 text-xs bg-slate-100 hover:bg-slate-200 text-slate-600 px-2.5 py-1 rounded-lg font-medium transition">
+                  ล้างยอด
+                </button>
+              </div>
+
+              <!-- ปุ่มลัดเพิ่มยอดเงิน -->
+              <div class="grid grid-cols-5 gap-1.5 mt-2.5">
+                <button type="button" onclick="addAmount(20)" class="py-1.5 px-2 bg-slate-100 hover:bg-sky-50 hover:text-thaiqr-navy hover:border-sky-200 border border-transparent rounded-lg text-xs font-semibold text-slate-700 transition">+20</button>
+                <button type="button" onclick="addAmount(50)" class="py-1.5 px-2 bg-slate-100 hover:bg-sky-50 hover:text-thaiqr-navy hover:border-sky-200 border border-transparent rounded-lg text-xs font-semibold text-slate-700 transition">+50</button>
+                <button type="button" onclick="addAmount(100)" class="py-1.5 px-2 bg-slate-100 hover:bg-sky-50 hover:text-thaiqr-navy hover:border-sky-200 border border-transparent rounded-lg text-xs font-semibold text-slate-700 transition">+100</button>
+                <button type="button" onclick="addAmount(500)" class="py-1.5 px-2 bg-slate-100 hover:bg-sky-50 hover:text-thaiqr-navy hover:border-sky-200 border border-transparent rounded-lg text-xs font-semibold text-slate-700 transition">+500</button>
+                <button type="button" onclick="openCalculatorModal()" class="py-1.5 px-2 bg-thaiqr-light hover:bg-sky-100 text-thaiqr-navy rounded-lg text-xs font-semibold flex items-center justify-center gap-1 transition" title="เปิดเครื่องคิดเลข">
+                  <i data-lucide="calculator" class="w-3.5 h-3.5"></i>
+                </button>
+              </div>
+            </div>
+          </form>
+        </div>
+
+        <!-- กล่องแสดง EMVCo Payload (สำหรับตรวจสอบหรือนักพัฒนา) -->
+        <div class="bg-white rounded-2xl shadow-sm border border-slate-200/80 p-4 sm:p-5">
+          <div class="flex items-center justify-between mb-2">
+            <span class="text-xs font-semibold text-slate-500 uppercase tracking-wider flex items-center gap-1.5">
+              <i data-lucide="code-2" class="w-4 h-4 text-thaiqr-blue"></i>
+              EMVCo PromptPay Payload
+            </span>
+            <button onclick="copyPayload()" class="text-xs font-medium text-thaiqr-blue hover:text-thaiqr-navy flex items-center gap-1 bg-slate-100 hover:bg-slate-200 px-2.5 py-1 rounded-lg transition">
+              <i data-lucide="copy" class="w-3.5 h-3.5"></i>
+              คัดลอกโค้ด
+            </button>
+          </div>
+          <div id="payload-preview" class="bg-slate-900 text-emerald-400 font-mono text-[11px] p-3 rounded-xl break-all leading-relaxed select-all">
+            กรุณากรอกหมายเลขพร้อมเพย์ให้ครบถ้วนเพื่อสร้าง Payload...
+          </div>
+        </div>
+      </div>
+
+      <!-- คอลัมน์กลาง: ป้ายแสดงผล Thai QR Payment Standee (4 ส่วน) -->
+      <div class="lg:col-span-4 flex flex-col items-center">
+        <!-- ตัวป้าย QR Code ที่สามารถบันทึกเป็นภาพ PNG ได้ -->
+        <div id="qr-standee-card" class="w-full max-w-[360px] bg-white rounded-3xl shadow-xl overflow-hidden border border-slate-200/90 transition-all">
+          <!-- แถบหัวสีน้ำเงินมาตรฐาน Thai QR Payment -->
+          <div class="bg-thaiqr-navy px-6 py-4 flex flex-col items-center justify-center relative">
+            <div class="flex items-center space-x-2.5">
+              <!-- โลโก้ Thai QR Payment (SVG) -->
+              <svg class="w-9 h-9" viewBox="0 0 48 48" fill="none" xmlns="http://www.w3.org/2000/svg">
+                <rect width="48" height="48" rx="10" fill="white" />
+                <path d="M10 10H20V20H10V10ZM13 13V17H17V13H13Z" fill="#113566" />
+                <path d="M28 10H38V20H28V10ZM31 13V17H35V13H31Z" fill="#113566" />
+                <path d="M10 28H20V38H10V28ZM13 31V35H17V31H13Z" fill="#113566" />
+                <path d="M28 28H32V32H28V28ZM34 28H38V34H34V28ZM28 34H34V38H28V34ZM36 36H38V38H36V36Z" fill="#00A8E8" />
+                <rect x="22" y="10" width="4" height="10" fill="#00A8E8" />
+                <rect x="10" y="22" width="16" height="4" fill="#113566" />
+              </svg>
+              <div class="text-left">
+                <div class="text-white font-bold text-lg tracking-wide leading-none">THAI QR</div>
+                <div class="text-sky-300 font-semibold text-xs tracking-widest mt-0.5">PAYMENT</div>
+              </div>
+            </div>
+          </div>
+
+          <!-- แถบโลโก้ PromptPay -->
+          <div class="bg-slate-50 border-b border-slate-100 py-2.5 px-4 flex justify-center items-center">
+            <div class="inline-flex items-center px-3.5 py-1 rounded-md border border-thaiqr-navy/20 bg-white shadow-2xs">
+              <span class="text-thaiqr-navy font-extrabold text-sm tracking-tight">Prompt</span>
+              <span class="text-thaiqr-cyan font-extrabold text-sm tracking-tight">Pay</span>
+              <span class="ml-1.5 text-[10px] font-medium text-slate-400 border-l border-slate-200 pl-1.5">พร้อมเพย์</span>
+            </div>
+          </div>
+
+          <!-- พื้นที่แสดง QR Code -->
+          <div class="p-6 flex flex-col items-center text-center bg-white">
+            <div class="relative p-3.5 bg-white rounded-2xl border-2 border-slate-100 shadow-inner mb-4 min-w-[228px] min-h-[228px] flex items-center justify-center">
+              <!-- กล่องเรนเดอร์ QR Code -->
+              <div id="qrcode-container" class="transition-opacity duration-200"></div>
+
+              <!-- สถานะเมื่อยังกรอกข้อมูลไม่ครบ -->
+              <div id="qr-placeholder" class="absolute inset-0 flex flex-col items-center justify-center bg-slate-50/95 rounded-xl p-4 text-center">
+                <i data-lucide="scan-line" class="w-10 h-10 text-slate-300 mb-2"></i>
+                <p class="text-xs font-medium text-slate-500">กรอกหมายเลขพร้อมเพย์<br />เพื่อสร้างรหัส QR รับชำระเงิน</p>
+              </div>
+            </div>
+
+            <!-- ข้อมูลผู้รับเงิน -->
+            <div class="w-full space-y-1">
+              <p class="text-xs text-slate-400 font-medium">สแกน QR เพื่อโอนเงินเข้าบัญชี</p>
+              <h3 id="display-merchant-name" class="text-base sm:text-lg font-bold text-slate-800 truncate px-2">
+                ร้านค้าพร้อมเพย์ (PromptPay Merchant)
+              </h3>
+              <p id="display-account-id" class="text-xs sm:text-sm font-mono text-slate-500 tracking-wider">
+                XXX-XXX-XXXX
+              </p>
+            </div>
+
+            <!-- กล่องแสดงยอดเงินที่ต้องชำระ -->
+            <div id="amount-display-box" class="mt-4 w-full bg-thaiqr-light/80 border border-sky-100 rounded-2xl py-3 px-4">
+              <div class="text-[11px] font-medium text-slate-500">จำนวนเงินที่ต้องชำระ (บาท)</div>
+              <div id="display-amount" class="text-2xl sm:text-3xl font-bold text-thaiqr-navy font-mono mt-0.5">
+                ไม่ระบุยอดเงิน
+              </div>
+            </div>
+          </div>
+
+          <!-- แถบด้านล่างป้าย -->
+          <div class="bg-slate-50 px-5 py-2.5 border-t border-slate-100 flex items-center justify-between text-[11px] text-slate-400">
+            <span>รับเงินได้ทุกธนาคาร</span>
+            <span class="font-mono">EMVCo Standard</span>
+          </div>
+        </div>
+
+        <!-- ปุ่มควบคุมใต้ป้าย QR -->
+        <div class="w-full max-w-[360px] mt-4 space-y-2.5">
+          <!-- ปุ่มจำลองการรับเงินเข้าเครื่อง POS -->
+          <button
+            id="confirm-payment-btn"
+            onclick="recordPayment()"
+            disabled
+            class="w-full py-3.5 px-4 bg-emerald-600 hover:bg-emerald-700 disabled:bg-slate-300 disabled:cursor-not-allowed text-white font-semibold rounded-2xl shadow-md shadow-emerald-600/20 flex items-center justify-center gap-2 transition transform active:scale-[0.99]"
+          >
+            <i data-lucide="check-circle-2" class="w-5 h-5"></i>
+            <span>จำลอง "ยืนยันรับเงินแล้ว"</span>
+          </button>
+
+          <!-- ปุ่มดาวน์โหลด PNG และคัดลอก -->
+          <div class="grid grid-cols-2 gap-2.5">
+            <button
+              id="download-png-btn"
+              onclick="downloadQRImage()"
+              disabled
+              class="py-2.5 px-3 bg-white hover:bg-slate-50 disabled:opacity-50 disabled:cursor-not-allowed text-slate-700 border border-slate-200 font-medium rounded-xl text-xs sm:text-sm flex items-center justify-center gap-1.5 shadow-2xs transition"
+            >
+              <i data-lucide="download" class="w-4 h-4 text-thaiqr-navy"></i>
+              <span>บันทึกภาพ PNG</span>
+            </button>
+            <button
+              id="copy-payload-btn"
+              onclick="copyPayload()"
+              disabled
+              class="py-2.5 px-3 bg-white hover:bg-slate-50 disabled:opacity-50 disabled:cursor-not-allowed text-slate-700 border border-slate-200 font-medium rounded-xl text-xs sm:text-sm flex items-center justify-center gap-1.5 shadow-2xs transition"
+            >
+              <i data-lucide="clipboard-copy" class="w-4 h-4 text-thaiqr-navy"></i>
+              <span>คัดลอก Payload</span>
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <!-- คอลัมน์ขวา: ระบบจำลองจุดขายและประวัติรายการรับเงิน (POS History - 3 ส่วน) -->
+      <div class="lg:col-span-3 space-y-5">
+        <!-- การ์ดสรุปยอดขายวันนี้ -->
+        <div class="bg-gradient-to-br from-thaiqr-navy to-thaiqr-blue text-white rounded-2xl p-5 shadow-md">
+          <div class="flex items-center justify-between mb-3">
+            <span class="text-xs font-medium text-sky-200 flex items-center gap-1.5">
+              <i data-lucide="trending-up" class="w-4 h-4"></i>
+              สรุปยอดรับชำระเงิน (POS)
+            </span>
+            <span id="today-date-badge" class="text-[11px] bg-white/15 px-2 py-0.5 rounded-md text-sky-100">วันนี้</span>
+          </div>
+          <div class="text-2xl sm:text-3xl font-bold font-mono tracking-tight" id="total-sales-amount">฿0.00</div>
+          <div class="mt-3 pt-3 border-t border-white/15 flex items-center justify-between text-xs text-sky-100">
+            <span>จำนวนรายการสำเร็จ</span>
+            <span class="font-semibold bg-white/20 px-2.5 py-0.5 rounded-full" id="total-sales-count">0 รายการ</span>
+          </div>
+        </div>
+
+        <!-- รายการประวัติการรับชำระเงิน -->
+        <div class="bg-white rounded-2xl shadow-sm border border-slate-200/80 flex flex-col max-h-[520px]">
+          <div class="p-4 border-b border-slate-100 flex items-center justify-between">
+            <h3 class="text-sm font-semibold text-slate-800 flex items-center gap-1.5">
+              <i data-lucide="history" class="w-4 h-4 text-thaiqr-navy"></i>
+              ประวัติการรับเงินล่าสุด
+            </h3>
+            <button onclick="clearHistory()" class="text-xs text-rose-500 hover:text-rose-700 hover:bg-rose-50 px-2 py-1 rounded-lg transition">
+              ล้างประวัติ
+            </button>
+          </div>
+
+          <!-- รายการธุรกรรม -->
+          <div id="transaction-list" class="p-3 space-y-2.5 overflow-y-auto flex-grow min-h-[260px]">
+            <!-- แสดงเมื่อยังไม่มีรายการ -->
+            <div id="empty-history-state" class="h-full flex flex-col items-center justify-center text-center py-10 px-4">
+              <div class="w-12 h-12 rounded-full bg-slate-100 flex items-center justify-center mb-2.5 text-slate-400">
+                <i data-lucide="receipt" class="w-6 h-6"></i>
+              </div>
+              <p class="text-xs font-medium text-slate-500">ยังไม่มีรายการรับชำระเงิน</p>
+              <p class="text-[11px] text-slate-400 mt-1">กดปุ่ม "จำลองยืนยันรับเงินแล้ว" เพื่อทดสอบบันทึกรายการ</p>
+            </div>
+          </div>
+        </div>
+      </div>
+
+    </div>
+  </main>
+
+  <!-- หน้าต่างเครื่องคิดเลขอย่างง่าย (Calculator Modal) -->
+  <div id="calculator-modal" class="fixed inset-0 bg-slate-900/50 backdrop-blur-xs z-50 hidden items-center justify-center p-4">
+    <div class="bg-white rounded-3xl shadow-2xl w-full max-w-xs overflow-hidden border border-slate-200">
+      <div class="bg-thaiqr-navy text-white px-5 py-3.5 flex items-center justify-between">
+        <span class="text-sm font-semibold flex items-center gap-2">
+          <i data-lucide="calculator" class="w-4 h-4 text-sky-300"></i>
+          เครื่องคิดเลขคิดยอดเงิน
+        </span>
+        <button onclick="closeCalculatorModal()" class="text-white/70 hover:text-white p-1">
+          <i data-lucide="x" class="w-5 h-5"></i>
+        </button>
+      </div>
+      <div class="p-4 bg-slate-50 border-b border-slate-200 text-right">
+        <div id="calc-expression" class="text-xs text-slate-400 font-mono h-4 truncate"></div>
+        <div id="calc-display" class="text-3xl font-bold font-mono text-slate-800 truncate mt-1">0</div>
+      </div>
+      <div class="p-3 grid grid-cols-4 gap-2 bg-white">
+        <button onclick="calcClear()" class="col-span-2 py-3 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-600 font-semibold text-sm">AC</button>
+        <button onclick="calcBackspace()" class="py-3 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold text-sm">⌫</button>
+        <button onclick="calcOperator('/')" class="py-3 rounded-xl bg-sky-50 hover:bg-sky-100 text-thaiqr-navy font-bold text-base">÷</button>
+
+        <button onclick="calcDigit('7')" class="py-3 rounded-xl bg-slate-50 hover:bg-slate-100 font-semibold text-base">7</button>
+        <button onclick="calcDigit('8')" class="py-3 rounded-xl bg-slate-50 hover:bg-slate-100 font-semibold text-base">8</button>
+        <button onclick="calcDigit('9')" class="py-3 rounded-xl bg-slate-50 hover:bg-slate-100 font-semibold text-base">9</button>
+        <button onclick="calcOperator('*')" class="py-3 rounded-xl bg-sky-50 hover:bg-sky-100 text-thaiqr-navy font-bold text-base">×</button>
+
+        <button onclick="calcDigit('4')" class="py-3 rounded-xl bg-slate-50 hover:bg-slate-100 font-semibold text-base">4</button>
+        <button onclick="calcDigit('5')" class="py-3 rounded-xl bg-slate-50 hover:bg-slate-100 font-semibold text-base">5</button>
+        <button onclick="calcDigit('6')" class="py-3 rounded-xl bg-slate-50 hover:bg-slate-100 font-semibold text-base">6</button>
+        <button onclick="calcOperator('-')" class="py-3 rounded-xl bg-sky-50 hover:bg-sky-100 text-thaiqr-navy font-bold text-base">−</button>
+
+        <button onclick="calcDigit('1')" class="py-3 rounded-xl bg-slate-50 hover:bg-slate-100 font-semibold text-base">1</button>
+        <button onclick="calcDigit('2')" class="py-3 rounded-xl bg-slate-50 hover:bg-slate-100 font-semibold text-base">2</button>
+        <button onclick="calcDigit('3')" class="py-3 rounded-xl bg-slate-50 hover:bg-slate-100 font-semibold text-base">3</button>
+        <button onclick="calcOperator('+')" class="py-3 rounded-xl bg-sky-50 hover:bg-sky-100 text-thaiqr-navy font-bold text-base">+</button>
+
+        <button onclick="calcDigit('0')" class="col-span-2 py-3 rounded-xl bg-slate-50 hover:bg-slate-100 font-semibold text-base">0</button>
+        <button onclick="calcDigit('.')" class="py-3 rounded-xl bg-slate-50 hover:bg-slate-100 font-semibold text-base">.</button>
+        <button onclick="calcEvaluate()" class="py-3 rounded-xl bg-thaiqr-blue hover:bg-thaiqr-navy text-white font-bold text-base">=</button>
+
+        <button onclick="applyCalcToAmount()" class="col-span-4 mt-1 py-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-semibold text-sm flex items-center justify-center gap-1.5 shadow-sm">
+          <i data-lucide="check" class="w-4 h-4"></i>
+          นำยอดนี้ไปสร้าง QR Code
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- หน้าต่างกรอกยอดเงินเมื่อจำลองรับเงินแบบไม่ระบุยอด (Custom Amount Prompt Modal) -->
+  <div id="confirm-amount-modal" class="fixed inset-0 bg-slate-900/50 backdrop-blur-xs z-50 hidden items-center justify-center p-4">
+    <div class="bg-white rounded-2xl shadow-xl w-full max-w-sm p-5 border border-slate-200">
+      <h3 class="text-base font-bold text-slate-800 mb-1">ระบุยอดเงินที่ลูกค้าโอนเข้าจริง</h3>
+      <p class="text-xs text-slate-500 mb-4">เนื่องจาก QR นี้ไม่ได้ล็อกยอดเงิน กรุณาระบุยอดที่ได้รับเพื่อบันทึกลงประวัติ POS</p>
+      <div class="relative mb-4">
+        <span class="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400 font-bold">฿</span>
+        <input type="number" id="manual-confirm-amount" step="0.01" min="0.01" placeholder="0.00" class="w-full pl-8 pr-4 py-2.5 rounded-xl border border-slate-300 focus:border-emerald-600 focus:ring-2 focus:ring-emerald-600/20 outline-none text-lg font-mono font-bold" />
+      </div>
+      <div class="flex justify-end gap-2">
+        <button onclick="closeConfirmAmountModal()" class="px-4 py-2 rounded-xl text-sm font-medium text-slate-600 hover:bg-slate-100">ยกเลิก</button>
+        <button onclick="submitManualConfirmAmount()" class="px-4 py-2 rounded-xl text-sm font-semibold bg-emerald-600 hover:bg-emerald-700 text-white">บันทึกยอดรับเงิน</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Toast Notification Container -->
+  <div id="toast-container" class="fixed bottom-5 right-5 z-50 flex flex-col gap-2 pointer-events-none"></div>
+
+  <script>
+    // =========================================================================
+    // 1. สถานะของแอปพลิเคชันและค่าเริ่มต้น (State & Configuration)
+    // =========================================================================
+    const STORAGE_KEY_PROFILE = 'thai_promptpay_merchant_profile_v1';
+    const STORAGE_KEY_HISTORY = 'thai_promptpay_pos_history_v1';
+
+    let state = {
+      accountType: 'mobile', // 'mobile' (10), 'natid' (13), 'ewallet' (15)
+      rawId: '',
+      merchantName: '',
+      amount: '',
+      maskId: true,
+      currentPayload: '',
+      transactions: [],
+    };
+
+    let qrCodeInstance = null;
+
+    // =========================================================================
+    // 2. มาตรฐาน EMVCo / Thai QR Payment (PromptPay Payload Generator)
+    // =========================================================================
+
+    /**
+     * จัดรูปแบบ TLV (Tag - Length - Value) ตามมาตรฐาน EMVCo
+     */
+    function formatTLV(tag, value) {
+      const lengthStr = String(value.length).padStart(2, '0');
+      return `${tag}${lengthStr}${value}`;
+    }
+
+    /**
+     * คำนวณค่า Checksum CRC-16 (CCITT-FALSE: Polynomial 0x1021, Initial 0xFFFF)
+     * ซึ่งเป็นข้อกำหนดบังคับของมาตรฐาน Thai QR Payment
+     */
+    function crc16(data) {
+      let crc = 0xffff;
+      for (let i = 0; i < data.length; i++) {
+        crc ^= data.charCodeAt(i) << 8;
+        for (let j = 0; j < 8; j++) {
+          if ((crc & 0x8000) !== 0) {
+            crc = ((crc << 1) ^ 0x1021) & 0xffff;
+          } else {
+            crc = (crc << 1) & 0xffff;
+          }
+        }
+      }
+      return crc.toString(16).toUpperCase().padStart(4, '0');
+    }
+
+    /**
+     * สร้างสตริง PromptPay Payload ตามข้อกำหนดของธนาคารแห่งประเทศไทย (BOT)
+     */
+    function generatePromptPayPayload(type, rawId, amountValue) {
+      // 1. Payload Format Indicator (Tag 00 = "01")
+      const payloadFormat = formatTLV('00', '01');
+
+      // 2. Point of Initiation Method (Tag 01: "11" = Static ไม่ระบุยอด, "12" = Dynamic ระบุยอด)
+      const hasAmount = amountValue && parseFloat(amountValue) > 0;
+      const pointOfInitiation = formatTLV('01', hasAmount ? '12' : '11');
+
+      // 3. Merchant Account Information (Tag 29 สำหรับ PromptPay)
+      // Sub-tag 00: AID ของ PromptPay = "A000000677010111"
+      const aid = formatTLV('00', 'A000000677010111');
+
+      let proxyTag = '01';
+      let formattedTarget = rawId;
+
+      if (type === 'mobile') {
+        // เบอร์มือถือ 10 หลัก: ตัด 0 ตัวหน้าออก แล้วเติมรหัสประเทศ 0066 (รวมเป็น 13 หลัก)
+        proxyTag = '01';
+        formattedTarget = '0066' + rawId.substring(1);
+      } else if (type === 'natid') {
+        // เลขบัตรประชาชน / เลขผู้เสียภาษี 13 หลัก
+        proxyTag = '02';
+        formattedTarget = rawId;
+      } else if (type === 'ewallet') {
+        // e-Wallet ID 15 หลัก
+        proxyTag = '03';
+        formattedTarget = rawId;
+      }
+
+      const targetTLV = formatTLV(proxyTag, formattedTarget);
+      const merchantAccountInfo = formatTLV('29', aid + targetTLV);
+
+      // 4. Transaction Currency (Tag 53: "764" = เงินบาทไทย THB)
+      const currency = formatTLV('53', '764');
+
+      // 5. Transaction Amount (Tag 54: ใส่เฉพาะเมื่อมีการระบุยอดเงิน)
+      let amountTLV = '';
+      if (hasAmount) {
+        const formattedAmount = parseFloat(amountValue).toFixed(2);
+        amountTLV = formatTLV('54', formattedAmount);
+      }
+
+      // 6. Country Code (Tag 58: "TH")
+      const countryCode = formatTLV('58', 'TH');
+
+      // 7. เตรียมข้อมูลก่อนคำนวณ Checksum (ต่อท้ายด้วย Tag 63 และความยาว 04)
+      const dataToCrc =
+        payloadFormat +
+        pointOfInitiation +
+        merchantAccountInfo +
+        currency +
+        amountTLV +
+        countryCode +
+        '6304';
+
+      // 8. คำนวณ CRC-16 และต่อท้าย
+      const checksum = crc16(dataToCrc);
+      return dataToCrc + checksum;
+    }
+
+    // =========================================================================
+    // 3. การตรวจสอบความถูกต้องและการจัดรูปแบบตัวเลข (Validation & Formatting)
+    // =========================================================================
+
+    function getRequiredLength(type) {
+      if (type === 'mobile') return 10;
+      if (type === 'natid') return 13;
+      return 15;
+    }
+
+    /**
+     * ตรวจสอบเลขบัตรประชาชน 13 หลักตามสูตร Check Digit
+     */
+    function isValidThaiNationalID(id) {
+      if (id.length !== 13 || !/^\d{13}$/.test(id)) return false;
+      let sum = 0;
+      for (let i = 0; i < 12; i++) {
+        sum += parseInt(id.charAt(i), 10) * (13 - i);
+      }
+      const checkDigit = (11 - (sum % 11)) % 10;
+      return checkDigit === parseInt(id.charAt(12), 10);
+    }
+
+    /**
+     * จัดรูปแบบตัวเลขให้อ่านง่ายในช่องกรอก
+     */
+    function formatIdForDisplay(type, digits, mask = false) {
+      if (!digits) return mask ? 'XXX-XXX-XXXX' : '-';
+
+      if (type === 'mobile') {
+        const d = digits.padEnd(10, '_');
+        if (mask && digits.length === 10) {
+          return `XXX-XXX-${digits.slice(6, 10)}`;
+        }
+        if (digits.length <= 3) return digits;
+        if (digits.length <= 6) return `${digits.slice(0, 3)}-${digits.slice(3)}`;
+        return `${digits.slice(0, 3)}-${digits.slice(3, 6)}-${digits.slice(6, 10)}`;
+      }
+
+      if (type === 'natid') {
+        if (mask && digits.length === 13) {
+          return `X-XXXX-XXXXX-${digits.slice(10, 12)}-${digits.slice(12)}`;
+        }
+        // รูปแบบ 1-2345-67890-12-3
+        let res = '';
+        if (digits.length > 0) res += digits.slice(0, 1);
+        if (digits.length > 1) res += '-' + digits.slice(1, 5);
+        if (digits.length > 5) res += '-' + digits.slice(5, 10);
+        if (digits.length > 10) res += '-' + digits.slice(10, 12);
+        if (digits.length > 12) res += '-' + digits.slice(12, 13);
+        return res;
+      }
+
+      // e-Wallet 15 หลัก
+      if (mask && digits.length === 15) {
+        return `XXX-XXXX-XXXX-${digits.slice(11, 15)}`;
+      }
+      return digits.replace(/(\d{3})(\d{4})(\d{4})(\d{0,4})/, (_, a, b, c, d) =>
+        [a, b, c, d].filter(Boolean).join('-')
+      );
+    }
+
+    function validateCurrentAccount() {
+      const reqLen = getRequiredLength(state.accountType);
+      const id = state.rawId;
+
+      if (id.length !== reqLen) {
+        return { valid: false, message: `กรุณากรอกให้ครบ ${reqLen} หลัก` };
+      }
+
+      if (state.accountType === 'mobile') {
+        if (!id.startsWith('0')) {
+          return { valid: false, message: 'เบอร์โทรศัพท์มือถือต้องขึ้นต้นด้วย 0' };
+        }
+        return { valid: true, message: 'รูปแบบเบอร์มือถือถูกต้อง' };
+      }
+
+      if (state.accountType === 'natid') {
+        // อนุญาตทั้งเลขบัตรประชาชนและเลขนิติบุคคล 13 หลัก (เตือนหาก Checksum ไม่ตรงแต่ยังให้สร้างได้เผื่อเลขผู้เสียภาษีบางประเภท)
+        const validChecksum = isValidThaiNationalID(id);
+        return {
+          valid: true,
+          message: validChecksum
+            ? 'เลขประจำตัว 13 หลักถูกต้อง'
+            : 'ครบ 13 หลักแล้ว (โปรดตรวจสอบความถูกต้องของตัวเลขอีกครั้ง)',
+        };
+      }
+
+      return { valid: true, message: 'หมายเลข e-Wallet ID ครบ 15 หลักถูกต้อง' };
+    }
+
+    // =========================================================================
+    // 4. การอัปเดต UI และเรนเดอร์ QR Code (UI & Rendering)
+    // =========================================================================
+
+    function setAccountType(type) {
+      state.accountType = type;
+      const reqLen = getRequiredLength(type);
+
+      // ตัดตัวเลขส่วนเกินหากเปลี่ยนจากประเภทที่ยาวกว่ามาสั้นกว่า
+      if (state.rawId.length > reqLen) {
+        state.rawId = state.rawId.slice(0, reqLen);
+      }
+
+      // อัปเดตสไตล์ปุ่มเลือกประเภท
+      document.querySelectorAll('.type-btn').forEach((btn) => {
+        if (btn.dataset.type === type) {
+          btn.className =
+            'type-btn active flex flex-col items-center justify-center p-2.5 rounded-xl border-2 border-thaiqr-navy bg-thaiqr-light text-thaiqr-navy font-medium text-xs sm:text-sm transition';
+        } else {
+          btn.className =
+            'type-btn flex flex-col items-center justify-center p-2.5 rounded-xl border border-slate-200 hover:border-slate-300 text-slate-600 font-medium text-xs sm:text-sm transition';
+        }
+      });
+
+      const inputEl = document.getElementById('promptpay-id');
+      if (type === 'mobile') inputEl.placeholder = 'เช่น 081-234-5678';
+      else if (type === 'natid') inputEl.placeholder = 'เช่น 1-1001-00123-45-6';
+      else inputEl.placeholder = 'เช่น 140-0000-0000-1234';
+
+      inputEl.value = formatIdForDisplay(type, state.rawId, false);
+      updateQR();
+    }
+
+    function handleIdInput(inputEl) {
+      const reqLen = getRequiredLength(state.accountType);
+      // กรองเอาเฉพาะตัวเลข 0-9
+      const digitsOnly = inputEl.value.replace(/\D/g, '').slice(0, reqLen);
+      state.rawId = digitsOnly;
+      inputEl.value = formatIdForDisplay(state.accountType, digitsOnly, false);
+      updateQR();
+    }
+
+    function clearIdInput() {
+      state.rawId = '';
+      document.getElementById('promptpay-id').value = '';
+      updateQR();
+    }
+
+    function addAmount(val) {
+      const amountEl = document.getElementById('amount-input');
+      const current = parseFloat(amountEl.value) || 0;
+      const next = current + val;
+      amountEl.value = next.toFixed(2).replace(/\.00$/, '');
+      updateQR();
+    }
+
+    function clearAmount() {
+      document.getElementById('amount-input').value = '';
+      updateQR();
+    }
+
+    function updateQR() {
+      const reqLen = getRequiredLength(state.accountType);
+      state.merchantName = document.getElementById('merchant-name').value.trim();
+      state.amount = document.getElementById('amount-input').value;
+      state.maskId = document.getElementById('mask-id-toggle').checked;
+
+      // อัปเดตตัวนับหลัก
+      const badgeEl = document.getElementById('id-length-badge');
+      badgeEl.textContent = `${state.rawId.length} / ${reqLen} หลัก`;
+      if (state.rawId.length === reqLen) {
+        badgeEl.className = 'text-xs font-mono text-emerald-700 bg-emerald-100 px-2 py-0.5 rounded font-semibold';
+      } else {
+        badgeEl.className = 'text-xs font-mono text-slate-500 bg-slate-100 px-2 py-0.5 rounded';
+      }
+
+      // ตรวจสอบความถูกต้องและแสดงข้อความใต้ช่องกรอก
+      const validation = validateCurrentAccount();
+      const msgEl = document.getElementById('id-validation-msg');
+      msgEl.textContent = validation.message;
+      msgEl.className = validation.valid
+        ? 'text-xs mt-1.5 text-emerald-600 font-medium'
+        : 'text-xs mt-1.5 text-slate-500';
+
+      // อัปเดตชื่อร้านค้าและเบอร์บนป้าย Standee
+      document.getElementById('display-merchant-name').textContent =
+        state.merchantName || 'ร้านค้าพร้อมเพย์ (PromptPay Merchant)';
+      document.getElementById('display-account-id').textContent = formatIdForDisplay(
+        state.accountType,
+        state.rawId,
+        state.maskId
+      );
+
+      // อัปเดตการแสดงผลยอดเงินบนป้าย
+      const amountNum = parseFloat(state.amount);
+      const displayAmountEl = document.getElementById('display-amount');
+      if (!isNaN(amountNum) && amountNum > 0) {
+        displayAmountEl.textContent =
+          '฿' +
+          amountNum.toLocaleString('th-TH', {
+            minimumFractionDigits: 2,
+            maximumFractionDigits: 2,
+          });
+        displayAmountEl.classList.remove('text-slate-400', 'text-xl');
+        displayAmountEl.classList.add('text-thaiqr-navy', 'text-2xl', 'sm:text-3xl');
+      } else {
+        displayAmountEl.textContent = 'ไม่ระบุยอดเงิน';
+        displayAmountEl.classList.remove('text-2xl', 'sm:text-3xl');
+        displayAmountEl.classList.add('text-xl');
+      }
+
+      // สร้าง QR Code เมื่อข้อมูลถูกต้องครบถ้วน
+      const placeholderEl = document.getElementById('qr-placeholder');
+      const qrContainer = document.getElementById('qrcode-container');
+      const payloadPreviewEl = document.getElementById('payload-preview');
+      const confirmBtn = document.getElementById('confirm-payment-btn');
+      const downloadBtn = document.getElementById('download-png-btn');
+      const copyBtn = document.getElementById('copy-payload-btn');
+
+      if (validation.valid) {
+        const payload = generatePromptPayPayload(state.accountType, state.rawId, state.amount);
+        state.currentPayload = payload;
+        payloadPreviewEl.textContent = payload;
+
+        // ล้าง QR เดิมและสร้างใหม่
+        qrContainer.innerHTML = '';
+        qrCodeInstance = new QRCode(qrContainer, {
+          text: payload,
+          width: 200,
+          height: 200,
+          colorDark: '#0f172a',
+          colorLight: '#ffffff',
+          correctLevel: QRCode.CorrectLevel.M,
+        });
+
+        placeholderEl.classList.add('hidden');
+        confirmBtn.disabled = false;
+        downloadBtn.disabled = false;
+        copyBtn.disabled = false;
+      } else {
+        state.currentPayload = '';
+        qrContainer.innerHTML = '';
+        placeholderEl.classList.remove('hidden');
+        payloadPreviewEl.textContent = 'กรุณากรอกหมายเลขพร้อมเพย์ให้ครบถ้วนเพื่อสร้าง Payload...';
+        confirmBtn.disabled = true;
+        downloadBtn.disabled = true;
+        copyBtn.disabled = true;
+      }
+    }
+
+    // =========================================================================
+    // 5. ฟีเจอร์ส่งออกภาพ PNG และคัดลอก Payload (Export & Clipboard)
+    // =========================================================================
+
+    async function downloadQRImage() {
+      if (!state.currentPayload) return;
+      const card = document.getElementById('qr-standee-card');
+      showToast('กำลังสร้างไฟล์ภาพป้าย QR Code...', 'info');
+
+      try {
+        const canvas = await html2canvas(card, {
+          scale: 3, // ความละเอียดสูงเพื่อความคมชัดเวลาสแกน
+          backgroundColor: '#ffffff',
+          useCORS: true,
+        });
+
+        const link = document.createElement('a');
+        const safeName = (state.merchantName || 'PromptPay').replace(/[^a-zA-Z0-9ก-๙_-]/g, '_');
+        const amtPart = parseFloat(state.amount) > 0 ? `_${parseFloat(state.amount)}THB` : '';
+        link.download = `ThaiQR_${safeName}${amtPart}.png`;
+        link.href = canvas.toDataURL('image/png');
+        link.click();
+        showToast('บันทึกภาพป้าย QR Code เรียบร้อยแล้ว', 'success');
+      } catch (err) {
+        console.error(err);
+        showToast('เกิดข้อผิดพลาดในการสร้างรูปภาพ', 'error');
+      }
+    }
+
+    function copyPayload() {
+      if (!state.currentPayload) return;
+      // ใช้ textarea ชั่วคราว + execCommand('copy') เพื่อรองรับสภาพแวดล้อม iFrame ทุกชนิด
+      const tempTextArea = document.createElement('textarea');
+      tempTextArea.value = state.currentPayload;
+      tempTextArea.style.position = 'fixed';
+      tempTextArea.style.left = '-9999px';
+      document.body.appendChild(tempTextArea);
+      tempTextArea.select();
+
+      try {
+        document.execCommand('copy');
+        showToast('คัดลอกรหัส EMVCo Payload ลงคลิปบอร์ดแล้ว', 'success');
+      } catch (err) {
+        showToast('ไม่สามารถคัดลอกข้อความได้', 'error');
+      } finally {
+        document.body.removeChild(tempTextArea);
+      }
+    }
+
+    // =========================================================================
+    // 6. ระบบบันทึกค่าเริ่มต้นร้านค้า และประวัติรายการ POS (LocalStorage & POS)
+    // =========================================================================
+
+    function saveMerchantProfile() {
+      const profile = {
+        accountType: state.accountType,
+        rawId: state.rawId,
+        merchantName: state.merchantName,
+        maskId: state.maskId,
+      };
+      try {
+        localStorage.setItem(STORAGE_KEY_PROFILE, JSON.stringify(profile));
+        showToast('บันทึกข้อมูลร้านค้าเป็นค่าเริ่มต้นแล้ว', 'success');
+      } catch (e) {
+        showToast('ไม่สามารถบันทึกข้อมูลลงเบราว์เซอร์ได้', 'error');
+      }
+    }
+
+    function loadSavedData() {
+      try {
+        const savedProfile = localStorage.getItem(STORAGE_KEY_PROFILE);
+        if (savedProfile) {
+          const parsed = JSON.parse(savedProfile);
+          state.accountType = parsed.accountType || 'mobile';
+          state.rawId = parsed.rawId || '';
+          state.merchantName = parsed.merchantName || '';
+          state.maskId = parsed.maskId !== undefined ? parsed.maskId : true;
+
+          document.getElementById('merchant-name').value = state.merchantName;
+          document.getElementById('mask-id-toggle').checked = state.maskId;
+          setAccountType(state.accountType);
+        }
+
+        const savedHistory = localStorage.getItem(STORAGE_KEY_HISTORY);
+        if (savedHistory) {
+          state.transactions = JSON.parse(savedHistory) || [];
+        }
+      } catch (e) {
+        console.error('Error loading localStorage:', e);
+      }
+      renderTransactionHistory();
+    }
+
+    function recordPayment() {
+      if (!state.currentPayload) return;
+      const amt = parseFloat(state.amount);
+
+      // หากไม่ได้ระบุยอดเงินไว้ ให้เปิดหน้าต่างถามยอดเงินจริงที่ลูกค้าโอนเข้า
+      if (isNaN(amt) || amt <= 0) {
+        document.getElementById('manual-confirm-amount').value = '';
+        const modal = document.getElementById('confirm-amount-modal');
+        modal.classList.remove('hidden');
+        modal.classList.add('flex');
+        setTimeout(() => document.getElementById('manual-confirm-amount').focus(), 100);
+        return;
+      }
+
+      addTransactionRecord(amt);
+    }
+
+    function closeConfirmAmountModal() {
+      const modal = document.getElementById('confirm-amount-modal');
+      modal.classList.add('hidden');
+      modal.classList.remove('flex');
+    }
+
+    function submitManualConfirmAmount() {
+      const val = parseFloat(document.getElementById('manual-confirm-amount').value);
+      if (isNaN(val) || val <= 0) {
+        showToast('กรุณาระบุจำนวนเงินที่มากกว่า 0 บาท', 'error');
+        return;
+      }
+      closeConfirmAmountModal();
+      addTransactionRecord(val);
+    }
+
+    function addTransactionRecord(amountValue) {
+      const now = new Date();
+      const newTx = {
+        id: 'TX-' + now.getTime().toString().slice(-6),
+        timestamp: now.toISOString(),
+        amount: amountValue,
+        merchantName: state.merchantName || 'ร้านค้าพร้อมเพย์',
+        accountDisplay: formatIdForDisplay(state.accountType, state.rawId, true),
+        status: 'สำเร็จ',
+      };
+
+      state.transactions.unshift(newTx);
+      saveTransactions();
+      renderTransactionHistory();
+      showToast(`บันทึกรับเงิน ฿${amountValue.toLocaleString('th-TH', { minimumFractionDigits: 2 })} สำเร็จ!`, 'success');
+    }
+
+    function saveTransactions() {
+      try {
+        localStorage.setItem(STORAGE_KEY_HISTORY, JSON.stringify(state.transactions));
+      } catch (e) {
+        console.error(e);
+      }
+    }
+
+    function clearHistory() {
+      if (state.transactions.length === 0) return;
+      state.transactions = [];
+      saveTransactions();
+      renderTransactionHistory();
+      showToast('ล้างประวัติรายการรับเงินทั้งหมดแล้ว', 'info');
+    }
+
+    function renderTransactionHistory() {
+      const listEl = document.getElementById('transaction-list');
+      const totalAmountEl = document.getElementById('total-sales-amount');
+      const totalCountEl = document.getElementById('total-sales-count');
+
+      // คำนวณยอดรวมทั้งหมด
+      const totalSum = state.transactions.reduce((acc, item) => acc + item.amount, 0);
+      totalAmountEl.textContent =
+        '฿' +
+        totalSum.toLocaleString('th-TH', {
+          minimumFractionDigits: 2,
+          maximumFractionDigits: 2,
+        });
+      totalCountEl.textContent = `${state.transactions.length} รายการ`;
+
+      if (state.transactions.length === 0) {
+        listEl.innerHTML = `
+          <div id="empty-history-state" class="h-full flex flex-col items-center justify-center text-center py-10 px-4">
+            <div class="w-12 h-12 rounded-full bg-slate-100 flex items-center justify-center mb-2.5 text-slate-400">
+              <i data-lucide="receipt" class="w-6 h-6"></i>
+            </div>
+            <p class="text-xs font-medium text-slate-500">ยังไม่มีรายการรับชำระเงิน</p>
+            <p class="text-[11px] text-slate-400 mt-1">กดปุ่ม "จำลองยืนยันรับเงินแล้ว" เพื่อทดสอบบันทึกรายการ</p>
+          </div>
+        `;
+        lucide.createIcons();
+        return;
+      }
+
+      listEl.innerHTML = state.transactions
+        .map((tx) => {
+          const dateObj = new Date(tx.timestamp);
+          const timeStr = dateObj.toLocaleTimeString('th-TH', {
+            hour: '2-digit',
+            minute: '2-digit',
+            second: '2-digit',
+          });
+          const dateStr = dateObj.toLocaleDateString('th-TH', {
+            day: 'numeric',
+            month: 'short',
+          });
+
+          return `
+            <div class="p-3 rounded-xl border border-slate-100 bg-slate-50/70 hover:bg-slate-50 transition flex items-center justify-between gap-2">
+              <div class="min-w-0">
+                <div class="flex items-center gap-1.5">
+                  <span class="inline-block w-2 h-2 rounded-full bg-emerald-500"></span>
+                  <span class="text-xs font-semibold text-slate-700 truncate">${tx.id}</span>
+                  <span class="text-[10px] text-slate-400">• ${dateStr} ${timeStr}</span>
+                </div>
+                <div class="text-[11px] text-slate-500 truncate mt-0.5">
+                  เข้าบัญชี ${tx.accountDisplay}
+                </div>
+              </div>
+              <div class="text-right shrink-0">
+                <div class="text-sm font-bold font-mono text-emerald-600">
+                  +฿${tx.amount.toLocaleString('th-TH', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                </div>
+                <span class="inline-block text-[10px] font-medium bg-emerald-100 text-emerald-700 px-1.5 py-0.2 rounded">
+                  ${tx.status}
+                </span>
+              </div>
+            </div>
+          `;
+        })
+        .join('');
+
+      lucide.createIcons();
+    }
+
+    // =========================================================================
+    // 7. เครื่องคิดเลขอย่างง่ายสำหรับคิดเงินหน้าร้าน (POS Calculator)
+    // =========================================================================
+    let calcCurrent = '0';
+    let calcPrev = '';
+    let calcOp = null;
+    let calcResetNext = false;
+
+    function openCalculatorModal() {
+      const modal = document.getElementById('calculator-modal');
+      modal.classList.remove('hidden');
+      modal.classList.add('flex');
+    }
+
+    function closeCalculatorModal() {
+      const modal = document.getElementById('calculator-modal');
+      modal.classList.add('hidden');
+      modal.classList.remove('flex');
+    }
+
+    function updateCalcScreen() {
+      document.getElementById('calc-display').textContent = calcCurrent;
+      const opSymbol = calcOp === '*' ? '×' : calcOp === '/' ? '÷' : calcOp === '-' ? '−' : calcOp || '';
+      document.getElementById('calc-expression').textContent = calcPrev ? `${calcPrev} ${opSymbol}` : '';
+    }
+
+    function calcDigit(digit) {
+      if (calcResetNext) {
+        calcCurrent = digit === '.' ? '0.' : digit;
+        calcResetNext = false;
+      } else {
+        if (digit === '.' && calcCurrent.includes('.')) return;
+        calcCurrent = calcCurrent === '0' && digit !== '.' ? digit : calcCurrent + digit;
+      }
+      updateCalcScreen();
+    }
+
+    function calcOperator(op) {
+      if (calcOp && !calcResetNext) {
+        calcEvaluate();
+      }
+      calcPrev = calcCurrent;
+      calcOp = op;
+      calcResetNext = true;
+      updateCalcScreen();
+    }
+
+    function calcEvaluate() {
+      if (!calcOp || !calcPrev) return;
+      const a = parseFloat(calcPrev);
+      const b = parseFloat(calcCurrent);
+      let result = 0;
+
+      if (calcOp === '+') result = a + b;
+      else if (calcOp === '-') result = a - b;
+      else if (calcOp === '*') result = a * b;
+      else if (calcOp === '/') result = b !== 0 ? a / b : 0;
+
+      calcCurrent = String(Math.round(result * 100) / 100);
+      calcPrev = '';
+      calcOp = null;
+      calcResetNext = true;
+      updateCalcScreen();
+    }
+
+    function calcClear() {
+      calcCurrent = '0';
+      calcPrev = '';
+      calcOp = null;
+      calcResetNext = false;
+      updateCalcScreen();
+    }
+
+    function calcBackspace() {
+      if (calcResetNext) return;
+      calcCurrent = calcCurrent.length > 1 ? calcCurrent.slice(0, -1) : '0';
+      updateCalcScreen();
+    }
+
+    function applyCalcToAmount() {
+      if (calcOp) calcEvaluate();
+      const val = parseFloat(calcCurrent);
+      if (!isNaN(val) && val > 0) {
+        document.getElementById('amount-input').value = val.toFixed(2).replace(/\.00$/, '');
+        updateQR();
+      }
+      closeCalculatorModal();
+    }
+
+    // =========================================================================
+    // 8. ระบบแจ้งเตือน Toast (Custom Notification)
+    // =========================================================================
+    function showToast(message, type = 'info') {
+      const container = document.getElementById('toast-container');
+      const toast = document.createElement('div');
+
+      const colors = {
+        success: 'bg-emerald-600 text-white',
+        error: 'bg-rose-600 text-white',
+        info: 'bg-slate-800 text-white',
+      };
+
+      const icons = {
+        success: 'check-circle',
+        error: 'alert-circle',
+        info: 'info',
+      };
+
+      toast.className = `toast-enter flex items-center gap-2.5 px-4 py-3 rounded-xl shadow-lg text-xs sm:text-sm font-medium ${colors[type] || colors.info}`;
+      toast.innerHTML = `
+        <i data-lucide="${icons[type] || 'info'}" class="w-4 h-4 shrink-0"></i>
+        <span>${message}</span>
+      `;
+
+      container.appendChild(toast);
+      lucide.createIcons();
+
+      setTimeout(() => {
+        toast.style.opacity = '0';
+        toast.style.transform = 'translateY(10px)';
+        toast.style.transition = 'all 0.25s ease';
+        setTimeout(() => toast.remove(), 250);
+      }, 2800);
+    }
+
+    // =========================================================================
+    // 9. เริ่มต้นการทำงานเมื่อโหลดหน้าเว็บเสร็จสมบูรณ์
+    // =========================================================================
+    window.addEventListener('DOMContentLoaded', () => {
+      // แสดงวันที่ปัจจุบันบนการ์ด POS
+      const todayBadge = document.getElementById('today-date-badge');
+      todayBadge.textContent = new Date().toLocaleDateString('th-TH', {
+        day: 'numeric',
+        month: 'short',
+        year: '2-digit',
+      });
+
+      loadSavedData();
+      updateQR();
+      lucide.createIcons();
+    });
+  </script>
+</body>
+</html>
